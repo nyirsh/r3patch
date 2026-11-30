@@ -56,7 +56,8 @@
 #define LOG_PATH  "/dev_hdd0/tmp/r3patch.log"
 #define OFF_PATH  "/dev_hdd0/tmp/r3patch_off"
 #define LOG_REDIRECTS 32   /* redirects logged per launch; then only counted */
-#define N_BUFS    16       /* rotating path buffers for open_path            */
+#define N_BUFS    8        /* rotating buffers for redirected paths          */
+#define BUF_LEN   512      /* a longer redirected path isn't redirected      */
 
 /* --- calling lv2 -------------------------------------------------------- */
 
@@ -178,7 +179,7 @@ static void klog(const char *fmt, ...)
 static rk_state_t g;
 static volatile uint32_t g_redirects;
 static uint8_t  sfo_buf[4096];
-static char     bufs[N_BUFS][RK_PATH_MAX];
+static char     bufs[N_BUFS][BUF_LEN];
 static volatile uint32_t buf_next;
 
 static inline void sync_mem(void) { __asm__ volatile("sync" ::: "memory"); }
@@ -249,10 +250,16 @@ void rk_on_open_path(uint64_t *a)
 {
 	if (!g.active) return;
 
+	const char *path = (const char *)a[0];
+	if (!rk_rest(&g, path)) return; /* not in the game's USRDIR: no slot taken */
+
 	uint32_t slot = __sync_fetch_and_add(&buf_next, 1) % N_BUFS;
 	char *out = bufs[slot];
 
-	if (!rk_candidate(&g, (const char *)a[0], out, RK_PATH_MAX)) return;
+	if (!rk_candidate(&g, path, out, BUF_LEN)) {
+		klog("  too long to redirect: %s\n", path);
+		return;
+	}
 	if (path_kind(out) != 0) return; /* only existing regular files */
 
 	a[0] = (uint64_t)out;

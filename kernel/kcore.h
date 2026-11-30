@@ -61,6 +61,11 @@ int rk_title_dir(const char *id, char *out, size_t cap);
  */
 int rk_candidate(const rk_state_t *s, const char *path, char *out, size_t cap);
 
+/* The part of path after the running title's USRDIR/ (HDD, or the disc's when
+ * s->disc is set), or NULL if path isn't inside it or names USRDIR itself:
+ * whether rk_candidate would have something to build, without building it. */
+const char *rk_rest(const rk_state_t *s, const char *path);
+
 /* --- hook instructions ---------------------------------------------------- */
 
 /* "b to" (lk=1: "bl to") placed at address from, into *out. 0 if the

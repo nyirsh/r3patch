@@ -90,10 +90,9 @@ int rk_title_dir(const char *id, char *out, size_t cap)
 	return cat(out, &n, cap, id, 9);
 }
 
-int rk_candidate(const rk_state_t *s, const char *path, char *out, size_t cap)
+const char *rk_rest(const rk_state_t *s, const char *path)
 {
 	const char *rest;
-	size_t n = 0;
 
 	if (!s->active || !path || path[0] != '/') return 0;
 	path = skip_double_slash(path);
@@ -104,8 +103,15 @@ int rk_candidate(const rk_state_t *s, const char *path, char *out, size_t cap)
 		rest = path + sizeof(RK_DISC_USR) - 1;
 	else
 		return 0;
+	return rest[0] ? rest : 0;
+}
 
-	if (!rest[0]) return 0;
+int rk_candidate(const rk_state_t *s, const char *path, char *out, size_t cap)
+{
+	const char *rest = rk_rest(s, path);
+	size_t n = 0;
+
+	if (!rest) return 0;
 	if (cat(out, &n, cap, RK_ROOT, sizeof(RK_ROOT) - 1) ||
 	    cat(out, &n, cap, s->id, 9) ||
 	    cat(out, &n, cap, "/", 1) ||

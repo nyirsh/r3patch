@@ -57,6 +57,16 @@ static void test_candidate(void)
 	/* the USRDIR itself, other titles, outside USRDIR, relative */
 	CHECK(!rk_candidate(&s, "/dev_hdd0/game/NPUA80543/USRDIR/", out, sizeof(out)));
 	CHECK(!rk_candidate(&s, "/dev_hdd0/game/NPUA80543/USRDIR", out, sizeof(out)));
+	CHECK(!rk_rest(&s, "/dev_hdd0/game/NPUA80543/USRDIR/"));
+	CHECK(!rk_rest(&s, "/dev_hdd0/game/OTHER0000/USRDIR/a"));
+	CHECK(rk_rest(&s, "/dev_hdd0/game/NPUA80543/USRDIR/sub/f") &&
+	      rk_streq(rk_rest(&s, "/dev_hdd0/game/NPUA80543/USRDIR/sub/f"), "sub/f"));
+	{
+		char small[40];
+		CHECK(rk_rest(&s, "/dev_hdd0/game/NPUA80543/USRDIR/a_rather_long_name.psarc"));
+		CHECK(!rk_candidate(&s, "/dev_hdd0/game/NPUA80543/USRDIR/a_rather_long_name.psarc",
+		                    small, sizeof(small)));
+	}
 	CHECK(!rk_candidate(&s, "/dev_hdd0/game/BLUS30443/USRDIR/x", out, sizeof(out)));
 	CHECK(!rk_candidate(&s, "/dev_hdd0/game/NPUA80543/PARAM.SFO", out, sizeof(out)));
 	CHECK(!rk_candidate(&s, "/dev_hdd0/rePatch/NPUA80543/x", out, sizeof(out)));

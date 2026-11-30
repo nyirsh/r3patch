@@ -69,6 +69,7 @@ endif()
 set(R3P_APP_VERSION "0${CMAKE_MATCH_1}.0${CMAKE_MATCH_2}")
 string(REGEX REPLACE "^0([0-9][0-9])" "\\1" R3P_APP_VERSION "${R3P_APP_VERSION}")
 string(REGEX REPLACE "\\.0([0-9][0-9])$" ".\\1" R3P_APP_VERSION "${R3P_APP_VERSION}")
+target_compile_definitions(r3patch PRIVATE R3P_VERSION="${R3P_VERSION}")
 configure_file(installer/pkg/sfo.xml.in "${CMAKE_CURRENT_BINARY_DIR}/installer_sfo.xml" @ONLY)
 set(R3P_PKG_FILES "${CMAKE_CURRENT_BINARY_DIR}/installer_files")
 # ps3_add_pkg only takes the overlay if it exists when this is configured

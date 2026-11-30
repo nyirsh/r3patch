@@ -4,13 +4,16 @@
  * plugin next to the EBOOT.BIN, in USRDIR.
  *
  *   install    USRDIR/r3patch_kernel.bin -> /dev_hdd0/plugins/r3patch_kernel.bin,
- *              its line added to /dev_hdd0/boot_plugins_kernel.txt (the other
+ *              its line added to the payload's kernel plugin list (the other
  *              lines kept), /dev_hdd0/rePatch created
- *   uninstall  the line taken out, the plugin deleted (rePatch is left alone)
+ *   uninstall  the line taken out of both lists, the plugin deleted (rePatch
+ *              is left alone)
  *
- * Only on what the plugin is made for: 4.91-4.93 CEX with Cobra (PS3HEN
- * doesn't read the kernel plugin list). The screen is the system's own
- * message dialog over a blank RSX frame, flipped while a dialog is open.
+ * Only on what the plugin is made for: 4.91-4.93 CEX, with Cobra, PS3HEN or
+ * Mamba. Cobra and HEN read boot_plugins_kernel.txt (HEN as it's enabled, and
+ * not while R2 is held), Mamba mamba_plugins_kernel.txt (current builds read
+ * both). The screen is the system's own message dialog over a blank RSX
+ * frame, flipped while a dialog is open.
  */
 #include <malloc.h>
 #include <stdint.h>
@@ -35,8 +38,14 @@ SYS_PROCESS_PARAM(1001, 0x100000);
 #define PLUGIN_NAME  "r3patch_kernel.bin"
 #define PLUGINS_DIR  "/dev_hdd0/plugins"
 #define PLUGIN_PATH  PLUGINS_DIR "/" PLUGIN_NAME
-#define KERNEL_LIST  "/dev_hdd0/boot_plugins_kernel.txt"
-#define USB_LIST     "/dev_usb000/boot_plugins_kernel.txt"
+/* The kernel plugin lists: Cobra's and PS3HEN's, and Mamba's own. Each is read
+ * from /dev_usb000 (or /dev_usb001) instead of /dev_hdd0 while one is there.
+ * Current Mamba reads both names, older builds only its own: on Mamba ours
+ * goes in its own. */
+#define COBRA_LIST   "/dev_hdd0/boot_plugins_kernel.txt"
+#define COBRA_USB    "/dev_usb000/boot_plugins_kernel.txt"
+#define MAMBA_LIST   "/dev_hdd0/mamba_plugins_kernel.txt"
+#define MAMBA_USB    "/dev_usb000/mamba_plugins_kernel.txt"
 #define REPATCH_DIR  "/dev_hdd0/rePatch"
 #define VERSION_TXT  "/dev_flash/vsh/etc/version.txt"
 /* Deleted by a proper shutdown; left behind, the next start says the system
@@ -246,25 +255,37 @@ static int write_file(const char *path, const void *data, size_t length)
 	return 0;
 }
 
-/* The list with our line added or taken out. *others: the other plugins in it. */
-static int edit_list(int add, int *had, int *others, int dry_run)
+typedef enum { PAYLOAD_NONE, PAYLOAD_COBRA, PAYLOAD_HEN, PAYLOAD_MAMBA } payload_t;
+
+static const char *list_for(payload_t p) { return p == PAYLOAD_MAMBA ? MAMBA_LIST : COBRA_LIST; }
+static const char *usb_for(payload_t p)  { return p == PAYLOAD_MAMBA ? MAMBA_USB : COBRA_USB; }
+
+static char message[256];
+
+/* list with our line added or taken out. *others: the other plugins in it. */
+static int edit_list(const char *list, int add, int *had, int *others, int dry_run)
 {
 	char *current = NULL, *edited = NULL;
 	size_t length = 0, edited_length = 0;
-	if (exists(KERNEL_LIST) && read_file(KERNEL_LIST, LIST_LIMIT, &current, &length) != 0)
+	*had = *others = 0;
+	if (!exists(list)) {
+		if (!add)
+			return 0; /* nothing to take out of */
+	} else if (read_file(list, LIST_LIMIT, &current, &length) != 0) {
 		return -1;
+	}
 	int rc = boot_list_edit(current ? current : "", length, PLUGIN_PATH, add, &edited,
 	                        &edited_length, had, others);
-	if (rc == 0 && !dry_run)
-		rc = write_file(KERNEL_LIST, edited, edited_length);
+	if (rc == 0 && !dry_run && (add || *had))
+		rc = write_file(list, edited, edited_length);
 	free(current);
 	free(edited);
 	return rc;
 }
 
 /* What the console is, and whether the plugin is made for it: NULL if it is,
- * else why not. */
-static const char *unsupported(char *system, size_t size)
+ * else why not. *payload: which one runs. */
+static const char *unsupported(char *system, size_t size, payload_t *payload)
 {
 	char *text = NULL;
 	size_t length;
@@ -284,27 +305,34 @@ static const char *unsupported(char *system, size_t size)
 		if (p1 != 0)
 			type = 0;
 	}
-	/* Cobra's and PS3HEN's syscall 8 */
-	int hen;
+	/* Syscall 8: 0x1337 answers 0x1337 on PS3HEN only, 0x7FFF answers 0x666 on
+	 * Mamba only (which answers Cobra's version query, 0x7001, too) */
+	*payload = PAYLOAD_NONE;
 	{
 		lv2syscall1(8, 0x1337);
-		hen = (uint32_t)p1 == 0x1337;
+		if ((uint32_t)p1 == 0x1337)
+			*payload = PAYLOAD_HEN;
 	}
-	static uint16_t cobra __attribute__((aligned(8)));
-	cobra = 0;
-	if (!hen) {
+	if (*payload == PAYLOAD_NONE) {
+		lv2syscall1(8, 0x7FFF);
+		if ((uint32_t)p1 == 0x666)
+			*payload = PAYLOAD_MAMBA;
+	}
+	if (*payload == PAYLOAD_NONE) {
+		static uint16_t cobra __attribute__((aligned(8)));
+		cobra = 0;
 		lv2syscall2(8, 0x7001, (uint64_t)(uintptr_t)&cobra);
-		if (p1 != 0)
-			cobra = 0;
+		if (p1 == 0 && cobra != 0)
+			*payload = PAYLOAD_COBRA;
 	}
+	static const char *const names[] = { "no Cobra, PS3HEN or Mamba", "Cobra", "PS3HEN", "Mamba" };
 	snprintf(system, size, "%u.%02u %s, %s", major, minor,
 	         type == 1 ? "CEX" : type == 2 ? "DEX" : type == 3 ? "DECR" : "(type unknown)",
-	         hen ? "PS3HEN" : cobra ? "Cobra" : "no Cobra");
+	         names[*payload]);
 
-	if (hen)
-		return "r3patch runs as a Cobra kernel plugin, which PS3HEN doesn't load.";
-	if (!cobra)
-		return "r3patch runs as a Cobra kernel plugin, and Cobra isn't running.";
+	if (*payload == PAYLOAD_NONE)
+		return "r3patch runs as a kernel plugin, which needs Cobra, PS3HEN or Mamba, "
+		       "and none of them is running.";
 	if (major != 4 || minor < 91 || minor > 93 || type != 1)
 		return "r3patch is made for firmware 4.91 to 4.93 CEX.";
 	return NULL;
@@ -328,16 +356,21 @@ static void source_path(int argc, char **argv, char *out, size_t size)
 	}
 }
 
-static const char *install(const char *source)
+static const char *install(const char *source, payload_t payload)
 {
+	const char *list = list_for(payload);
 	char *plugin = NULL;
 	size_t length;
 	int had, others;
-	if (edit_list(1, &had, &others, 1) != 0)
-		return "Couldn't read " KERNEL_LIST ".";
-	if (!had && others >= BOOT_LIST_MAX)
-		return KERNEL_LIST " already lists 5 plugins, as many as Cobra loads. "
-		       "Remove one of them first.";
+	if (edit_list(list, 1, &had, &others, 1) != 0) {
+		snprintf(message, sizeof(message), "Couldn't read %s.", list);
+		return message;
+	}
+	if (!had && others >= BOOT_LIST_MAX) {
+		snprintf(message, sizeof(message), "%s already lists %d plugins, as many as are loaded. "
+		         "Remove one of them first.", list, BOOT_LIST_MAX);
+		return message;
+	}
 	if (read_file(source, PLUGIN_LIMIT, &plugin, &length) != 0)
 		return "Couldn't read the plugin from the installer's folder. Reinstall the package.";
 	cellFsMkdir(PLUGINS_DIR, CELL_FS_S_IFDIR | 0777);
@@ -345,17 +378,25 @@ static const char *install(const char *source)
 	free(plugin);
 	if (rc != 0)
 		return "Couldn't write " PLUGIN_PATH ".";
-	if (edit_list(1, &had, &others, 0) != 0)
-		return "Couldn't write " KERNEL_LIST ".";
+	if (edit_list(list, 1, &had, &others, 0) != 0) {
+		snprintf(message, sizeof(message), "Couldn't write %s.", list);
+		return message;
+	}
 	cellFsMkdir(REPATCH_DIR, CELL_FS_S_IFDIR | 0777);
 	return NULL;
 }
 
+/* Out of both lists, whichever payload runs now: a console that changed payload
+ * since installing is cleaned up too. */
 static const char *uninstall(void)
 {
+	static const char *const lists[] = { COBRA_LIST, MAMBA_LIST };
 	int had, others;
-	if (edit_list(0, &had, &others, 0) != 0)
-		return "Couldn't write " KERNEL_LIST ".";
+	for (unsigned i = 0; i < 2; i++)
+		if (edit_list(lists[i], 0, &had, &others, 0) != 0) {
+			snprintf(message, sizeof(message), "Couldn't write %s.", lists[i]);
+			return message;
+		}
 	if (exists(PLUGIN_PATH) && cellFsUnlink(PLUGIN_PATH) != CELL_FS_SUCCEEDED)
 		return "Couldn't delete " PLUGIN_PATH ".";
 	return NULL;
@@ -363,25 +404,38 @@ static const char *uninstall(void)
 
 int main(int argc, char **argv)
 {
-	char text[512], system[64], source[256];
+	char text[512], system[64], source[256], usb[200];
+	payload_t payload = PAYLOAD_NONE;
 	if (screen_init() != 0)
 		return 1;
 	cellSysutilRegisterCallback(0, on_sysutil, NULL);
 	source_path(argc, argv, source, sizeof(source));
 
-	const char *why = unsupported(system, sizeof(system));
+	const char *why = unsupported(system, sizeof(system), &payload);
 	if (why != NULL) {
 		snprintf(text, sizeof(text), "%s\n\nThis console: %s.", why, system);
 		dialog(0, text);
 		return 0;
 	}
 
-	int had = 0, others = 0;
-	edit_list(1, &had, &others, 1);
-	int installed = had || exists(PLUGIN_PATH);
-	const char *usb = exists(USB_LIST)
-		? "\n\nNote: Cobra reads " USB_LIST " instead while it exists; add "
-		  PLUGIN_PATH " to it too, or remove it."
+	int had = 0, had_other = 0, others = 0;
+	edit_list(list_for(payload), 1, &had, &others, 1);
+	edit_list(list_for(payload == PAYLOAD_MAMBA ? PAYLOAD_COBRA : PAYLOAD_MAMBA), 1, &had_other,
+	          &others, 1);
+	int installed = had || had_other || exists(PLUGIN_PATH);
+	usb[0] = 0;
+	if (exists(usb_for(payload)))
+		snprintf(usb, sizeof(usb), "\n\nNote: %s is read instead while it exists; add "
+		         PLUGIN_PATH " to it too, or remove it.", usb_for(payload));
+	/* HEN isn't there at boot: it loads kernel plugins as it's enabled */
+	int hen = payload == PAYLOAD_HEN;
+	const char *when = hen ? "once PS3HEN is enabled after a restart" : "from the next restart";
+	const char *note = hen
+		? "\n\nNot tried on PS3HEN yet. If enabling HEN then hangs, restart and hold R2 while "
+		  "enabling it: that skips plugins, and this app can uninstall r3patch."
+		: payload == PAYLOAD_MAMBA
+		? "\n\nNot tried on Mamba yet. If the console then hangs, start it without Mamba and "
+		  "remove r3patch's line from " MAMBA_LIST "."
 		: "";
 
 	const char *error = NULL;
@@ -389,13 +443,13 @@ int main(int argc, char **argv)
 	if (!installed) {
 		snprintf(text, sizeof(text),
 		         "Install r3patch " R3P_VERSION "?\n\nIt loads modded game files from " REPATCH_DIR
-		         "/<TITLE ID>/ in place of the game's own, from the next restart.%s", usb);
+		         "/<TITLE ID>/ in place of the game's own, %s.%s%s", when, note, usb);
 		if (dialog(1, text)) {
-			error = install(source);
+			error = install(source, payload);
 			changed = 1;
 		}
 	} else if (dialog(1, "r3patch is installed.\n\nInstall version " R3P_VERSION " over it?")) {
-		error = install(source);
+		error = install(source, payload);
 		changed = 1;
 	} else if (dialog(1, "Uninstall r3patch?\n\nYour " REPATCH_DIR " folder stays.")) {
 		error = uninstall();
@@ -405,8 +459,9 @@ int main(int argc, char **argv)
 	if (error != NULL) {
 		dialog(0, error);
 	} else if (changed) {
-		snprintf(text, sizeof(text), "%s It takes effect after a restart.%s\n\nRestart now?",
-		         removed ? "r3patch is uninstalled." : "r3patch is installed.", removed ? "" : usb);
+		snprintf(text, sizeof(text), "%s It takes effect %s.%s\n\nRestart now?",
+		         removed ? "r3patch is uninstalled." : "r3patch is installed.",
+		         hen ? "once PS3HEN is enabled after a restart" : "after a restart", removed ? "" : usb);
 		if (dialog(1, text))
 			reboot();
 	}

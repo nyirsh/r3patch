@@ -36,6 +36,9 @@ all: $(OUT)/r3patch_kernel.bin
 $(OUT)/r3patch_kernel.bin: $(OUT)/r3patch_kernel.elf ../tools/kernel_check.py
 	$(PYTHON) ../tools/kernel_check.py $(READELF) $<
 	$(OBJCOPY) -O binary $< $@
+	@# Mamba refuses a plugin whose size isn't a multiple of 8 ("aligned to 8 / 16"):
+	@# zeros after the end, which nothing reads
+	$(PYTHON) -c 'import sys; f = open(sys.argv[1], "ab"); f.write(bytes(-f.tell() % 16))' $@
 
 $(OUT)/r3patch_kernel.elf: $(OBJS) kernel.ld
 	$(CC) $(LDFLAGS) -Wl,--undefined=_start -o $@ $(OBJS)

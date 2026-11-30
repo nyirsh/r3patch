@@ -25,6 +25,10 @@
 #include "log.h"
 #include "lv2_syscall.h"
 #include "manager.h"
+
+#ifndef R3P_VERSION
+#define R3P_VERSION "dev" /* CMake passes VERSION */
+#endif
 #include "payload_detect.h"
 
 SYS_MODULE_INFO(r3patch, 0, 0, 1);
@@ -81,7 +85,7 @@ static void worker(void *arg)
 	if (g_stop) goto out;
 
 	r3p_log_open();
-	r3p_log("r3patch 0.1\n");
+	r3p_log("r3patch " R3P_VERSION "\n");
 
 	if (exists(OFF_FILE)) {
 		r3p_log("%s present: disabled\n", OFF_FILE);

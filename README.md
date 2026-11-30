@@ -72,15 +72,14 @@ kernel.
 **Installing:**
 
 ```bash
-python3 tools/ps3_comms.py install-kernel   # upload, list it, take the VSH plugin out of boot_plugins.txt
+python3 tools/ps3_comms.py install-kernel   # upload, add it to boot_plugins_kernel.txt
 python3 tools/ps3_comms.py reboot
-python3 tools/ps3_comms.py log
+python3 tools/ps3_comms.py log              # debug builds only
 python3 tools/ps3_comms.py uninstall-kernel # the line out, the blob deleted (hooks stay until reboot)
 ```
 
 By hand: copy `build/r3patch_kernel.bin` to `/dev_hdd0/plugins/`, add that path as a line in
-`/dev_hdd0/boot_plugins_kernel.txt`, and remove `r3patch.sprx` from `boot_plugins.txt`. Cobra
-reads `/dev_usb000/boot_plugins_kernel.txt` instead when it exists.
+`/dev_hdd0/boot_plugins_kernel.txt`. Cobra reads `/dev_usb000/boot_plugins_kernel.txt` instead when it exists.
 
 **If the console does not boot** after installing it: start it in recovery mode (from off, hold the power
 button until the quick double beep). Cobra renames `boot_plugins_kernel.txt` to `.bak` there, and the next normal

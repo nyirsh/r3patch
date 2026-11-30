@@ -7,8 +7,8 @@ vitals' ps3/tools/ps3_comms.py:
                                             /dev_hdd0/boot_plugins.txt (a copy of the list in build/ first)
     tools/ps3_comms.py uninstall            the line out of boot_plugins.txt, the module deleted
     tools/ps3_comms.py install-kernel       uploads build/r3patch_kernel.bin as /dev_hdd0/plugins/r3patch_kernel.bin,
-                                            adds it to /dev_hdd0/boot_plugins_kernel.txt and takes the VSH
-                                            plugin out of boot_plugins.txt (Cobra 8.5 / Mamba; needs a reboot)
+                                            adds it to /dev_hdd0/boot_plugins_kernel.txt (Cobra 8.5 / Mamba;
+                                            needs a reboot)
     tools/ps3_comms.py uninstall-kernel     the line out of boot_plugins_kernel.txt, the blob deleted
     tools/ps3_comms.py load                 loads the uploaded module into a free VSH plugin slot now,
                                             without a reboot (webMAN MOD's PS3MAPI page)
@@ -237,8 +237,6 @@ def install_kernel(ftp):
         ftp.storbinary("STOR " + KERNEL, file)
     print(f"{os.path.relpath(source, ROOT)} -> {KERNEL} ({os.path.getsize(source)} bytes)")
     add_line(ftp, BOOT_KERNEL, KERNEL)
-    # Both at once would work (the kernel hook runs first), but would map twice.
-    remove_line(ftp, BOOT_PLUGINS, PLUGIN)
     print("Reboot to load it (tools/ps3_comms.py reboot). Cobra reads /dev_usb000/boot_plugins_kernel.txt "
           "instead if that exists. If the console doesn't boot, use recovery mode: Cobra renames "
           f"{BOOT_KERNEL} to .bak there.")

@@ -57,9 +57,16 @@ Compared to the VSH plugin, this means:
 - The redirect sees a disc path before Cobra applies webMAN's `/dev_bdvd` mapping, so JB folders
   and ISOs work too.
 
-Its log is the same file, `/dev_hdd0/tmp/r3patch.log`: the kernel check and hooks at boot, then
-each launch and the first 32 redirected files of each run. `/dev_hdd0/tmp/r3patch_off` at boot
-turns it off. If there is no log at all after a reboot, the plugin was not loaded or refused the
+`/dev_hdd0/tmp/r3patch_off` at boot turns it off. Whether it logs, to the same file
+`/dev_hdd0/tmp/r3patch.log`, is chosen when it's built (`DEBUG=`, see Building):
+
+| Build | Log |
+|---|---|
+| release (default) | none: the file isn't touched |
+| `DEBUG=1` | the kernel check and hooks at boot, each launch and exit, the first 32 redirected files of each run |
+| `DEBUG=2` | as `DEBUG=1`, plus every path lv2 opens, from any process, redirected (`path -> rePatch path`) or not. For finding out which files a game loads. File access gets slower and the log keeps growing until the next reboot. Threads take turns writing (an lv2 mutex), so no line is lost; one that waits over a second is dropped and counted |
+
+With a debug build, no log at all after a reboot means the plugin wasn't loaded or refused the
 kernel.
 
 **Installing:**
@@ -128,7 +135,9 @@ With Docker and the [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) i
 ```
 
 This writes `build/r3patch.fake.sprx` (fake-signed), `build/r3patch.sprx` (real-signed) and
-`build/r3patch_kernel.bin` (the kernel plugin). The image needs the ppc64 compiler stage, added to
+`build/r3patch_kernel.bin` (the kernel plugin, as a release, without any log). For a kernel
+plugin that logs, `DEBUG=1 ./build.sh` or `DEBUG=2 ./build.sh` (see Kernel plugin); in
+`kernel/` directly, `make DEBUG=1`. Changing the level rebuilds it. The image needs the ppc64 compiler stage, added to
 vitals-ps3-sdk after its first release. Set `IMAGE=` to use another SDK image.
 
 The module is linked with `cmake/r3patch-prx.ld` and finished by `tools/ps3_hw_layout.py`, both

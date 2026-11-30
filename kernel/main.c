@@ -21,7 +21,12 @@
  * the plugin does nothing (and, for the fs functions, writes no log).
  *
  * Control: /dev_hdd0/tmp/r3patch_off present at boot -> do nothing.
- * Log:     /dev_hdd0/tmp/r3patch.log
+ * Log:     /dev_hdd0/tmp/r3patch.log, by build (make DEBUG=n):
+ *   0  none: the file isn't touched (release)
+ *   1  start-up, each launch and exit, the first redirects of each launch
+ *   2  as 1, plus every path open_path sees, from any process, redirected
+ *      or not. Slows file access, and the log grows for as long as the
+ *      console runs.
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -31,6 +36,10 @@
 #include "../src/sfo.h"
 
 #define RK_VERSION  "0.2-kernel"
+
+#ifndef RK_DEBUG
+#define RK_DEBUG 0
+#endif
 
 #define MKA(x)      (0x8000000000000000ULL | (uint64_t)(x))
 
@@ -43,6 +52,12 @@
 #define K_FS_READ           0x2978A4
 #define K_FS_WRITE          0x297810
 #define K_FS_STAT           0x29711C
+/* lv2 mutexes (Mamba lv2/include/lv2/symbols_482C-489C.h, same table) */
+#define K_MUTEX_CREATE      0x1363C
+#define K_MUTEX_LOCK        0x135CC
+#define K_MUTEX_UNLOCK      0x135C4
+#define SYNC_PRIORITY       0x02
+#define SYNC_NOT_RECURSIVE  0x20
 
 #define O_RDONLY  000000
 #define O_WRONLY  000001
@@ -58,6 +73,7 @@
 #define LOG_REDIRECTS 32   /* redirects logged per launch; then only counted */
 #define N_BUFS    8        /* rotating buffers for redirected paths          */
 #define BUF_LEN   512      /* a longer redirected path isn't redirected      */
+#define LOG_WAIT  1000000  /* us a line waits for the log before it's dropped */
 
 /* --- calling lv2 -------------------------------------------------------- */
 
@@ -111,6 +127,8 @@ static int path_kind(const char *path)
 
 /* --- log ------------------------------------------------------------------ */
 
+#if RK_DEBUG
+
 typedef struct { char b[512]; unsigned n; } line_t;
 
 static void put(line_t *l, char c) { if (l->n < sizeof(l->b)) l->b[l->n++] = c; }
@@ -123,11 +141,57 @@ static void put_u(line_t *l, uint64_t v, unsigned base)
 	while (i) put(l, tmp[--i]);
 }
 
-/* %s %d %u %x %lx %c; opens, appends, closes (rare, so no fd is kept).
- * The line is static, not on the kernel stack, which is small inside
- * open_path; if two threads log at once the second message is dropped. */
+/* One writer at a time: an lv2 mutex, so a thread logging while another
+ * writes sleeps until it's done (DEBUG=2 logs from many threads at once).
+ * A line waits at most LOG_WAIT, so a lock that's never released can't hang
+ * lv2; then, or without the mutex (its functions didn't match), a line that
+ * finds the log busy is dropped and counted in the next one. */
+typedef int (*mtx_create_fn)(void **, uint32_t, uint32_t);
+typedef int (*mtx_lock_fn)(void *, uint64_t);
+typedef int (*mtx_unlock_fn)(void *);
+static fdesc_t f_mtx_create, f_mtx_lock, f_mtx_unlock;
+static void *log_mtx;
+static volatile uint32_t log_busy, log_dropped;
+
+static int log_lock(void)
+{
+	if (log_mtx)
+		return ((mtx_lock_fn)(void *)&f_mtx_lock)(log_mtx, LOG_WAIT) == 0;
+	return !__sync_lock_test_and_set(&log_busy, 1);
+}
+
+static void log_unlock(void)
+{
+	if (log_mtx)
+		((mtx_unlock_fn)(void *)&f_mtx_unlock)(log_mtx);
+	else
+		__sync_lock_release(&log_busy);
+}
+
+/* Create the mutex if lv2's mutex functions are the expected ones. */
+static int log_init(void)
+{
+	static const struct { uint64_t sym; uint32_t insn; } entry[] = {
+		{ K_MUTEX_CREATE, 0x2F850020u },  /* cmpwi cr7,r5,0x20      */
+		{ K_MUTEX_LOCK,   0x38A00000u },  /* li r5,0 (then lock_ex) */
+		{ K_MUTEX_UNLOCK, 0x48009CD4u },  /* b mutex_unlock's body  */
+	};
+	for (unsigned i = 0; i < sizeof(entry) / sizeof(entry[0]); i++)
+		if (*(volatile uint32_t *)MKA(entry[i].sym) != entry[i].insn)
+			return -1;
+	fdesc(&f_mtx_create, K_MUTEX_CREATE);
+	fdesc(&f_mtx_lock, K_MUTEX_LOCK);
+	fdesc(&f_mtx_unlock, K_MUTEX_UNLOCK);
+	void *m = NULL;
+	if (((mtx_create_fn)(void *)&f_mtx_create)(&m, SYNC_PRIORITY, SYNC_NOT_RECURSIVE) != 0 || !m)
+		return -2;
+	log_mtx = m;
+	return 0;
+}
+
+/* %s %d %u %x %lx %c; opens, appends, closes (no fd is kept). The line is
+ * static, not on the kernel stack, which is small inside open_path. */
 static line_t   log_line;
-static volatile uint32_t log_busy;
 
 static void klog(const char *fmt, ...)
 {
@@ -136,9 +200,20 @@ static void klog(const char *fmt, ...)
 	int fd;
 	uint64_t done;
 
-	if (__sync_lock_test_and_set(&log_busy, 1)) return;
+	if (!log_lock()) {
+		__sync_fetch_and_add(&log_dropped, 1);
+		return;
+	}
 #define l (*lp)
 	l.n = 0;
+	uint32_t dropped = __sync_lock_test_and_set(&log_dropped, 0);
+	if (dropped) {
+		const char *m = "(";
+		while (*m) put(&l, *m++);
+		put_u(&l, dropped, 10);
+		m = " line(s) dropped: the log stayed busy)\n";
+		while (*m) put(&l, *m++);
+	}
 	va_start(ap, fmt);
 	for (; *fmt; fmt++) {
 		if (*fmt != '%') { put(&l, *fmt); continue; }
@@ -171,8 +246,16 @@ static void klog(const char *fmt, ...)
 		k_close(fd);
 	}
 #undef l
-	__sync_lock_release(&log_busy);
+	log_unlock();
 }
+#else
+/* Release: no log at all. An empty function rather than a macro, so the
+ * arguments still count as used; the calls compile to nothing. */
+static inline __attribute__((format(printf, 1, 2))) void klog(const char *fmt, ...)
+{
+	(void)fmt;
+}
+#endif
 
 /* --- running title -------------------------------------------------------- */
 
@@ -245,29 +328,45 @@ void rk_on_load_process(uint64_t *a)
 	}
 }
 
-/* open_path(path, mode): a[0] is the path */
-void rk_on_open_path(uint64_t *a)
+/* The redirect for path, in one of bufs, or NULL to leave it alone. */
+static const char *redirect(const char *path)
 {
-	if (!g.active) return;
-
-	const char *path = (const char *)a[0];
-	if (!rk_rest(&g, path)) return; /* not in the game's USRDIR: no slot taken */
+	if (!g.active) return NULL;
+	if (!rk_rest(&g, path)) return NULL; /* not in the game's USRDIR: no slot taken */
 
 	uint32_t slot = __sync_fetch_and_add(&buf_next, 1) % N_BUFS;
 	char *out = bufs[slot];
 
 	if (!rk_candidate(&g, path, out, BUF_LEN)) {
 		klog("  too long to redirect: %s\n", path);
-		return;
+		return NULL;
 	}
-	if (path_kind(out) != 0) return; /* only existing regular files */
+	if (path_kind(out) != 0) return NULL; /* only existing regular files */
+	return out;
+}
 
-	a[0] = (uint64_t)out;
+/* open_path(path, mode): a[0] is the path */
+void rk_on_open_path(uint64_t *a)
+{
+	const char *path = (const char *)a[0];
+	const char *to = redirect(path);
+
+	if (to) a[0] = (uint64_t)to;
+#if RK_DEBUG >= 2
+	/* Every path, but not the log's own: writing a line opens it. */
+	if (path && !rk_streq(path[0] == '/' && path[1] == '/' ? path + 1 : path, LOG_PATH)) {
+		if (to) klog("  %s -> %s\n", path, to);
+		else    klog("  %s\n", path);
+	}
+	if (to) __sync_add_and_fetch(&g_redirects, 1);
+#else
+	if (!to) return;
 	uint32_t n = __sync_add_and_fetch(&g_redirects, 1);
 	if (n <= LOG_REDIRECTS)
-		klog("  -> %s\n", out);
+		klog("  -> %s\n", to);
 	else if (n == LOG_REDIRECTS + 1)
 		klog("  (further redirects counted, not logged)\n");
+#endif
 }
 
 /* --- hooking -------------------------------------------------------------- */
@@ -347,10 +446,18 @@ int rk_main(uint64_t kernel_toc)
 	fdesc(&f_write, K_FS_WRITE);
 	fdesc(&f_stat, K_FS_STAT);
 
+#if RK_DEBUG
 	int fd;
 	if (k_open(LOG_PATH, O_WRONLY | O_CREAT | O_TRUNC, &fd) == 0)
 		k_close(fd);
-	klog("r3patch %s at %lx (toc %lx)\n", RK_VERSION, (uint64_t)&rk_main, our_toc);
+	int mtx = log_init();
+#endif
+	klog("r3patch %s (debug %d) at %lx (toc %lx)\n", RK_VERSION, RK_DEBUG,
+	     (uint64_t)&rk_main, our_toc);
+#if RK_DEBUG
+	if (mtx != 0)
+		klog("log mutex unavailable (%d): busy lines are dropped\n", mtx);
+#endif
 
 	if (path_kind(OFF_PATH) >= 0) {
 		klog("%s present: disabled\n", OFF_PATH);

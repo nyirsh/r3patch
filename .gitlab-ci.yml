@@ -1,7 +1,9 @@
 # Every push: the build in the vitals-ps3-sdk image (the VSH plugin, the kernel plugin and the
 # installer PKG that carries it), then the host tests. On a push to main, once both passed, the
 # release VERSION names is published when it isn't yet (tools/release.py): a tag, a release with
-# CHANGELOG.md's section for it, and the PKG and the plugin attached.
+# CHANGELOG.md's section for it, and the PKG and the plugin attached. On GitLab, and on the GitHub
+# mirror too when the project has a GITHUB_TOKEN variable (docs/self-hosted-runner.md): the same
+# files and notes, as GitLab's push mirror copies the code there.
 #
 # Every job runs on the self-hosted runner tagged r3patch (docs/self-hosted-runner.md): a Docker
 # executor that only pulls the jobs' images, with no access to its host's Docker.
@@ -39,18 +41,37 @@ test:
   script:
     - make -C tests
 
-release:
+.release:
   stage: release
   image: nyirsh/vitals-ps3-sdk:latest
   needs:
     - build
     - test
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
-  # Two pushes to main in a row never publish at once, and a publish already running finishes
-  resource_group: release
+  # A publish already running finishes
   interruptible: false
-  script:
+  before_script:
     - mkdir -p dist
     - cp build/r3patch-installer.pkg build/r3patch_kernel.bin dist/
+
+release:
+  extends: .release
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
+  # Two pushes to main in a row never publish at once
+  resource_group: release
+  script:
     - python3 tools/release.py gitlab dist/r3patch-installer.pkg dist/r3patch_kernel.bin
+
+# The same release on the GitHub mirror. GitLab's push mirror brings the commit (and the tag the
+# GitLab release makes) on its own schedule: release.py waits up to 10 minutes for the commit to be
+# there before tagging it
+release-github:
+  extends: .release
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $GITHUB_TOKEN'
+  resource_group: release-github
+  variables:
+    GITHUB_REPOSITORY: nyirsh/r3patch
+    GITHUB_SHA: $CI_COMMIT_SHA
+  script:
+    - python3 tools/release.py github dist/r3patch-installer.pkg dist/r3patch_kernel.bin

@@ -68,6 +68,26 @@ once both passed, and publishes the version in `VERSION` if it has no release ye
 Later pushes to main publish nothing until `VERSION` changes. To release, raise `VERSION`, add its
 section to `CHANGELOG.md`, and push both to main.
 
+## 5. GitHub: the mirror and its releases (optional)
+
+GitLab's push mirror (**Settings > Repository > Mirroring repositories**) copies the code and tags
+to `github.com/nyirsh/r3patch`, but not the releases. The `release-github` job publishes those:
+the same version, notes and files as on GitLab. It runs only when the project has a
+`GITHUB_TOKEN` variable:
+
+1. A GitHub fine-grained token (**github.com > Settings > Developer settings > Personal access
+   tokens > Fine-grained tokens**) for the repository `nyirsh/r3patch` only, with **Contents:
+   Read and write**. The mirror's token has exactly that, so it can be the same one; a separate
+   one can be revoked on its own.
+2. In GitLab: **Settings > CI/CD > Variables > Add variable**: key `GITHUB_TOKEN`, the token as
+   its value, **Masked** and **Protected** on (only `main`'s pipelines see it), **Expand
+   variable reference** off.
+
+The job waits up to 10 minutes for the mirror to bring the commit to GitHub, then tags it (unless
+the mirrored tag is there already) and publishes the release. A GitHub repository with another name
+needs `GITHUB_REPOSITORY` changed in `.gitlab-ci.yml`. When the token expires, the job fails with
+GitHub's 401 and the mirror stops too: renew both.
+
 ## Keeping it running
 
 - **Disk:** old image layers pile up as `nyirsh/vitals-ps3-sdk:latest` changes. Now and then:

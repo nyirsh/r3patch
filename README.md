@@ -323,7 +323,9 @@ GitLab CI (`.gitlab-ci.yml`) runs on a self-hosted runner tagged `r3patch`
 ([docs/self-hosted-runner.md](docs/self-hosted-runner.md)). Every push builds everything in the
 vitals-ps3-sdk image and runs the host tests. A push to `main` then publishes the version in
 `VERSION` if it isn't released yet: a tag, a release with `CHANGELOG.md`'s section for it
-(`tools/release.py`, from vitals), and the installer PKG and the kernel plugin attached.
+(`tools/release.py`, from vitals), and the installer PKG and the kernel plugin attached. The
+GitHub mirror (GitLab's push mirror) gets the same release from the `release-github` job, when
+the project has a `GITHUB_TOKEN` variable (step 5 of the runner guide).
 
 To release, raise `VERSION`, add its section to `CHANGELOG.md`, and push both to `main`. The same
 `VERSION` is the plugins' (their log's first line) and the PKG's `APP_VER`.

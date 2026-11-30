@@ -1,4 +1,4 @@
-<img src="docs/icon.png" alt="r3patch" width="96" align="right">
+<img src="docs/icon.png" alt="r3patch" width="96" />
 
 # r3patch
 
@@ -15,6 +15,23 @@ and disc-game updates), and is meant to in `/dev_bdvd/PS3_GAME/USRDIR` too (disc
 folders; not checked yet). Every other file still loads from the game, and nothing in the game's
 own folder is touched.
 
+## Contents
+
+- [For users](#for-users)
+  - [What you need](#what-you-need)
+  - [Installing](#installing)
+  - [Adding mods](#adding-mods)
+  - [Uninstalling](#uninstalling)
+  - [Turning it off, and if the console doesn't boot](#turning-it-off-and-if-the-console-doesnt-boot)
+  - [Limitations](#limitations)
+- [For developers](#for-developers)
+  - [Kernel plugin](#kernel-plugin)
+  - [Installer](#installer)
+  - [VSH plugin](#vsh-plugin)
+  - [Building](#building)
+  - [CI and releases](#ci-and-releases)
+  - [Layout](#layout)
+
 ## For users
 
 ### What you need
@@ -24,8 +41,7 @@ own folder is touched.
 - That's all: r3patch runs as a kernel plugin and needs nothing else running. It starts with the
   payload: at boot with Cobra, when Mamba loads, and each time PS3HEN is enabled.
 
-PS3HEN and Mamba support is new and hasn't been tried on a console yet (see
-[What has been checked](#what-has-been-checked)).
+PS3HEN and Mamba support is new and hasn't been tried on a console yet.
 
 ### Installing
 

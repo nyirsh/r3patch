@@ -35,7 +35,9 @@
 #include "kcore.h"
 #include "../src/sfo.h"
 
-#define RK_VERSION  "0.2-kernel"
+#ifndef RK_VERSION
+#define RK_VERSION  "dev"  /* the Makefile passes ../VERSION */
+#endif
 
 #ifndef RK_DEBUG
 #define RK_DEBUG 0

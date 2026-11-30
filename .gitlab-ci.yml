@@ -1,0 +1,56 @@
+# Every push: the build in the vitals-ps3-sdk image (the VSH plugin, the kernel plugin and the
+# installer PKG that carries it), then the host tests. On a push to main, once both passed, the
+# release VERSION names is published when it isn't yet (tools/release.py): a tag, a release with
+# CHANGELOG.md's section for it, and the PKG and the plugin attached.
+#
+# Every job runs on the self-hosted runner tagged r3patch (docs/self-hosted-runner.md): a Docker
+# executor that only pulls the jobs' images, with no access to its host's Docker.
+stages:
+  - build
+  - test
+  - release
+
+default:
+  tags: [r3patch]
+  # A newer pipeline on the same branch cancels the older one's jobs (the project's "Auto-cancel
+  # redundant pipelines", on by default)
+  interruptible: true
+
+build:
+  stage: build
+  image: nyirsh/vitals-ps3-sdk:latest
+  script:
+    # The release build: the kernel plugin without its log. DOCKER= runs build.sh's steps right
+    # here, as the job is already in the image
+    - DOCKER='bash -c' ./build.sh
+  artifacts:
+    paths:
+      - build/r3patch-installer.pkg
+      - build/r3patch_kernel.bin
+      - build/r3patch.sprx
+      - build/r3patch.fake.sprx
+    expire_in: 1 week
+
+# The host tests: plain C (the plugins' logic against a mock lv2, the installer's list editing)
+test:
+  stage: test
+  image: gcc:14
+  needs: []
+  script:
+    - make -C tests
+
+release:
+  stage: release
+  image: nyirsh/vitals-ps3-sdk:latest
+  needs:
+    - build
+    - test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
+  # Two pushes to main in a row never publish at once, and a publish already running finishes
+  resource_group: release
+  interruptible: false
+  script:
+    - mkdir -p dist
+    - cp build/r3patch-installer.pkg build/r3patch_kernel.bin dist/
+    - python3 tools/release.py gitlab dist/r3patch-installer.pkg dist/r3patch_kernel.bin

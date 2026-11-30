@@ -15,6 +15,7 @@ READELF := $(CROSS)readelf
 PYTHON  ?= python3
 OUT     ?= ../build
 DEBUG   ?= 0
+VERSION := $(shell cat ../VERSION)
 ifeq ($(filter $(DEBUG),0 1 2),)
 $(error DEBUG must be 0, 1 or 2, not '$(DEBUG)')
 endif
@@ -24,7 +25,7 @@ CFLAGS := -m64 -mbig-endian -mabi=elfv1 -fno-pic -fno-pie -mcpu=cell -Os -std=gn
           -fno-stack-protector -fno-exceptions -fno-asynchronous-unwind-tables \
           -fno-common -ffunction-sections -fdata-sections \
           -msoft-float -mno-altivec -mno-vsx \
-          -Wall -Wextra -Werror -DRK_DEBUG=$(DEBUG)
+          -Wall -Wextra -Werror -DRK_DEBUG=$(DEBUG) -DRK_VERSION='"$(VERSION)"'
 LDFLAGS := -m64 -no-pie -nostdlib -nostartfiles -static -T kernel.ld \
            -Wl,--gc-sections -Wl,-q -Wl,--no-relax
 
@@ -39,11 +40,11 @@ $(OUT)/r3patch_kernel.bin: $(OUT)/r3patch_kernel.elf ../tools/kernel_check.py
 $(OUT)/r3patch_kernel.elf: $(OBJS) kernel.ld
 	$(CC) $(LDFLAGS) -Wl,--undefined=_start -o $@ $(OBJS)
 
-# The objects depend on the DEBUG they were built with: $(CONFIG) changes only
-# when it does, so switching level rebuilds and building again doesn't
+# The objects depend on the DEBUG and VERSION they were built with: $(CONFIG)
+# changes only when one does, so a change rebuilds and building again doesn't
 CONFIG := $(OUT)/k_config
 $(CONFIG): FORCE | $(OUT)
-	@echo 'DEBUG=$(DEBUG)' | cmp -s - $@ || echo 'DEBUG=$(DEBUG)' > $@
+	@echo 'DEBUG=$(DEBUG) VERSION=$(VERSION)' | cmp -s - $@ || echo 'DEBUG=$(DEBUG) VERSION=$(VERSION)' > $@
 
 $(OUT)/k_%.o: %.S $(CONFIG) | $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<

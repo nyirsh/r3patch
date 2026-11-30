@@ -6,15 +6,25 @@
 #   DEBUG=1 ./build.sh    kernel plugin logging launches and redirects
 #   DEBUG=2 ./build.sh    kernel plugin logging every path lv2 opens
 #   ./build.sh clean      remove build/
+#   DOCKER='bash -c' ./build.sh   already in the image (CI): build right here
 set -eu
 IMAGE="${IMAGE:-nyirsh/vitals-ps3-sdk:latest}"
+DEBUG="${DEBUG:-0}"
+export DEBUG
 cd "$(dirname "$0")"
 
 if [ "${1:-}" = "clean" ]; then rm -rf build; exit 0; fi
 
+# In the image (docker run), or right here when DOCKER says how (CI's jobs
+# already run in it)
+run() {
+  if [ -n "${DOCKER:-}" ]; then $DOCKER "$1"
+  else docker run --rm -e DEBUG -v "$PWD":/src -w /src "$IMAGE" bash -c "$1"; fi
+}
+
 # The image's .bashrc returns early for non-interactive shells, so source the
 # toolchain environment explicitly.
-docker run --rm -e DEBUG="${DEBUG:-0}" -v "$PWD":/src -w /src "$IMAGE" bash -c '
+run '
   set -e
   source /opt/ps3dk-src/scripts/env.sh >/dev/null
   # The kernel plugin first (the installer PKG carries it): powerpc64-linux-gnu-gcc,

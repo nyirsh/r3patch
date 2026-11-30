@@ -388,13 +388,13 @@ int main(int argc, char **argv)
 	int changed = 0, removed = 0;
 	if (!installed) {
 		snprintf(text, sizeof(text),
-		         "Install r3patch?\n\nIt loads modded game files from " REPATCH_DIR
+		         "Install r3patch " R3P_VERSION "?\n\nIt loads modded game files from " REPATCH_DIR
 		         "/<TITLE ID>/ in place of the game's own, from the next restart.%s", usb);
 		if (dialog(1, text)) {
 			error = install(source);
 			changed = 1;
 		}
-	} else if (dialog(1, "r3patch is installed.\n\nInstall this version over it?")) {
+	} else if (dialog(1, "r3patch is installed.\n\nInstall version " R3P_VERSION " over it?")) {
 		error = install(source);
 		changed = 1;
 	} else if (dialog(1, "Uninstall r3patch?\n\nYour " REPATCH_DIR " folder stays.")) {

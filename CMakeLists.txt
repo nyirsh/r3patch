@@ -56,6 +56,20 @@ add_custom_command(TARGET r3patch POST_BUILD
 # its USRDIR. build.sh builds the plugin (kernel/, into this build directory)
 # before this, so the PKG gets whichever DEBUG level was built.
 set(R3P_KERNEL_BIN "${CMAKE_CURRENT_BINARY_DIR}/r3patch_kernel.bin")
+
+# The release version, from VERSION (major.minor, each 0 to 99), as vitals:
+# R3P_VERSION ("1.0") and R3P_APP_VERSION, PARAM.SFO's ##.## ("01.00")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" R3P_VERSION)
+string(STRIP "${R3P_VERSION}" R3P_VERSION)
+if(NOT R3P_VERSION MATCHES "^([0-9]|[1-9][0-9])\\.([0-9]|[1-9][0-9])$")
+    message(FATAL_ERROR "VERSION holds \"${R3P_VERSION}\"; expected major.minor such as 1.0, "
+        "each from 0 to 99 without leading zeros")
+endif()
+set(R3P_APP_VERSION "0${CMAKE_MATCH_1}.0${CMAKE_MATCH_2}")
+string(REGEX REPLACE "^0([0-9][0-9])" "\\1" R3P_APP_VERSION "${R3P_APP_VERSION}")
+string(REGEX REPLACE "\\.0([0-9][0-9])$" ".\\1" R3P_APP_VERSION "${R3P_APP_VERSION}")
+configure_file(installer/pkg/sfo.xml.in "${CMAKE_CURRENT_BINARY_DIR}/installer_sfo.xml" @ONLY)
 set(R3P_PKG_FILES "${CMAKE_CURRENT_BINARY_DIR}/installer_files")
 # ps3_add_pkg only takes the overlay if it exists when this is configured
 file(MAKE_DIRECTORY "${R3P_PKG_FILES}/USRDIR")
@@ -65,6 +79,7 @@ add_executable(r3patch-installer
     installer/boot_list.c)
 target_compile_features(r3patch-installer PRIVATE c_std_11)
 target_compile_options(r3patch-installer PRIVATE -Os -Wall -Wextra -Werror)
+target_compile_definitions(r3patch-installer PRIVATE R3P_VERSION="${R3P_VERSION}")
 target_link_libraries(r3patch-installer PRIVATE
     rsx gcm_sys sysutil fs_stub rt lv2)
 ps3_add_self(r3patch-installer)
@@ -81,7 +96,7 @@ ps3_add_pkg(r3patch-installer
     TITLE "r3patch installer"
     CONTENTID "UP0001-RPAT00001_00-R3PATCHINSTALLER"
     ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/pkg/ICON0.PNG"
-    SFOXML "${CMAKE_CURRENT_SOURCE_DIR}/installer/pkg/sfo.xml"
+    SFOXML "${CMAKE_CURRENT_BINARY_DIR}/installer_sfo.xml"
     PKGFILES "${R3P_PKG_FILES}")
 # ps3_add_pkg's command doesn't know the overlay's files: rebuild the PKG when
 # the plugin changes

@@ -165,6 +165,17 @@ Host tests (any C compiler, no PS3 toolchain):
 make -C tests
 ```
 
+### CI and releases
+
+GitLab CI (`.gitlab-ci.yml`) runs on a self-hosted runner tagged `r3patch`
+([docs/self-hosted-runner.md](docs/self-hosted-runner.md)). Every push builds everything in the
+vitals-ps3-sdk image (`DOCKER='bash -c' ./build.sh`) and runs the host tests. A push to `main` then
+publishes the version in `VERSION` if it isn't released yet: a tag, a release with
+`CHANGELOG.md`'s section for it (`tools/release.py`, from vitals), and the installer PKG and the
+kernel plugin attached. To release, raise `VERSION`, add its section to `CHANGELOG.md`, and push
+both to `main`. The same `VERSION` is the kernel plugin's (its debug log's first line) and the
+PKG's `APP_VER`.
+
 ## Installing (VSH plugin)
 
 1. Copy `r3patch.fake.sprx` to `/dev_hdd0/plugins/r3patch.sprx` (any path works).
@@ -241,7 +252,10 @@ installer/            the installer app in the PKG: main.c (checks, dialogs, fil
                       boot_list.* (boot_plugins_kernel.txt editing), pkg/ (icon, PARAM.SFO)
 cmake/r3patch-prx.ld  the two-segment PRX layout (from vitals)
 tools/                ps3_hw_layout.py (from vitals), ps3_comms.py (console over FTP),
-                      kernel_check.py (relocation check for the kernel blob)
+                      kernel_check.py (relocation check for the kernel blob), release.py
+docs/                 self-hosted-runner.md (the CI's runner)
+VERSION, CHANGELOG.md the release version and each version's notes
+.gitlab-ci.yml        build, test, release (tools/release.py)
 tests/                mock lv2 and host tests (also kcore and the installer's list editing)
 upstream/             the original Vita plugin, for reference
 ```

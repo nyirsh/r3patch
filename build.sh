@@ -1,6 +1,7 @@
 #!/bin/sh
-# Build r3patch.sprx (PS3DK) and the kernel plugin r3patch_kernel.bin (the
-# image's stock ppc64 gcc) in the vitals-ps3-sdk image. Output: build/
+# Build r3patch.sprx (PS3DK), the kernel plugin r3patch_kernel.bin (the
+# image's stock ppc64 gcc) and r3patch-installer.pkg (PS3DK, carrying the
+# plugin) in the vitals-ps3-sdk image. Output: build/
 #   ./build.sh            build (the kernel plugin as a release: no log)
 #   DEBUG=1 ./build.sh    kernel plugin logging launches and redirects
 #   DEBUG=2 ./build.sh    kernel plugin logging every path lv2 opens
@@ -16,11 +17,11 @@ if [ "${1:-}" = "clean" ]; then rm -rf build; exit 0; fi
 docker run --rm -e DEBUG="${DEBUG:-0}" -v "$PWD":/src -w /src "$IMAGE" bash -c '
   set -e
   source /opt/ps3dk-src/scripts/env.sh >/dev/null
+  # The kernel plugin first (the installer PKG carries it): powerpc64-linux-gnu-gcc,
+  # not ppu-gcc, whose userland ABI has 32-bit function descriptors (see kernel/Makefile)
+  make -s -C kernel DEBUG="$DEBUG"
   cmake -S . -B build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE=/opt/ps3dk-src/cmake/ps3-ppu-toolchain.cmake >/dev/null
   cmake --build build
-  # The kernel plugin: powerpc64-linux-gnu-gcc, not ppu-gcc, whose userland
-  # ABI has 32-bit function descriptors (see kernel/Makefile)
-  make -s -C kernel DEBUG="$DEBUG"
 '
-ls -l build/*.sprx build/r3patch_kernel.bin
+ls -l build/*.sprx build/r3patch_kernel.bin build/r3patch-installer.pkg

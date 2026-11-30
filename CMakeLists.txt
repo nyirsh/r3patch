@@ -51,3 +51,39 @@ add_custom_command(TARGET r3patch POST_BUILD
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/r3patch.sprx" "${CMAKE_CURRENT_BINARY_DIR}/r3patch.fake.sprx"
     COMMENT "r3patch: layout checked, signed"
     VERBATIM)
+
+# The installer: an app (installer/) in a PKG, carrying the kernel plugin in
+# its USRDIR. build.sh builds the plugin (kernel/, into this build directory)
+# before this, so the PKG gets whichever DEBUG level was built.
+set(R3P_KERNEL_BIN "${CMAKE_CURRENT_BINARY_DIR}/r3patch_kernel.bin")
+set(R3P_PKG_FILES "${CMAKE_CURRENT_BINARY_DIR}/installer_files")
+# ps3_add_pkg only takes the overlay if it exists when this is configured
+file(MAKE_DIRECTORY "${R3P_PKG_FILES}/USRDIR")
+
+add_executable(r3patch-installer
+    installer/main.c
+    installer/boot_list.c)
+target_compile_features(r3patch-installer PRIVATE c_std_11)
+target_compile_options(r3patch-installer PRIVATE -Os -Wall -Wextra -Werror)
+target_link_libraries(r3patch-installer PRIVATE
+    rsx gcm_sys sysutil fs_stub rt lv2)
+ps3_add_self(r3patch-installer)
+
+add_custom_command(
+    OUTPUT "${R3P_PKG_FILES}/USRDIR/r3patch_kernel.bin"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${R3P_PKG_FILES}/USRDIR"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${R3P_KERNEL_BIN}" "${R3P_PKG_FILES}/USRDIR/r3patch_kernel.bin"
+    DEPENDS "${R3P_KERNEL_BIN}"
+    COMMENT "r3patch-installer: the kernel plugin into the package"
+    VERBATIM)
+
+ps3_add_pkg(r3patch-installer
+    TITLE "r3patch installer"
+    CONTENTID "UP0001-RPAT00001_00-R3PATCHINSTALLER"
+    ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/pkg/ICON0.PNG"
+    SFOXML "${CMAKE_CURRENT_SOURCE_DIR}/installer/pkg/sfo.xml"
+    PKGFILES "${R3P_PKG_FILES}")
+# ps3_add_pkg's command doesn't know the overlay's files: rebuild the PKG when
+# the plugin changes
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/r3patch-installer.pkg" APPEND
+    DEPENDS "${R3P_PKG_FILES}/USRDIR/r3patch_kernel.bin")

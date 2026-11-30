@@ -69,7 +69,21 @@ Compared to the VSH plugin, this means:
 With a debug build, no log at all after a reboot means the plugin wasn't loaded or refused the
 kernel.
 
-**Installing:**
+**Installing with the PKG** (the usual way): `build/r3patch-installer.pkg` holds a small app,
+"r3patch installer", with the plugin inside.
+
+1. Put the PKG on a USB stick's root or in `/dev_hdd0/packages/`, and install it from the XMB
+   (Package Manager > Install Package Files).
+2. Run "r3patch installer" from the Game column. It checks the console first (4.91 to 4.93 CEX,
+   Cobra running; PS3HEN doesn't load kernel plugins), then asks to install: it copies the plugin
+   to `/dev_hdd0/plugins/`, adds its line to `/dev_hdd0/boot_plugins_kernel.txt` (keeping the other
+   lines, and refusing if the list already has Cobra's five), creates `/dev_hdd0/rePatch` and offers
+   to restart.
+3. Run it again to install a newer version over it, or to uninstall (the rePatch folder stays).
+
+The PKG carries whichever plugin `./build.sh` built, so a release one unless `DEBUG=` was set.
+
+**Installing over FTP** (for development):
 
 ```bash
 python3 tools/ps3_comms.py install-kernel   # upload, add it to boot_plugins_kernel.txt
@@ -134,7 +148,8 @@ With Docker and the [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) i
 ```
 
 This writes `build/r3patch.fake.sprx` (fake-signed), `build/r3patch.sprx` (real-signed) and
-`build/r3patch_kernel.bin` (the kernel plugin, as a release, without any log). For a kernel
+`build/r3patch_kernel.bin` (the kernel plugin, as a release, without any log) and
+`build/r3patch-installer.pkg` (the installer, carrying that plugin). For a kernel
 plugin that logs, `DEBUG=1 ./build.sh` or `DEBUG=2 ./build.sh` (see Kernel plugin); in
 `kernel/` directly, `make DEBUG=1`. Changing the level rebuilds it. The image needs the ppc64 compiler stage, added to
 vitals-ps3-sdk after its first release. Set `IMAGE=` to use another SDK image.
@@ -222,9 +237,11 @@ src/log.*             log file
 src/main.c            plugin entry and background thread
 kernel/               the kernel plugin: start.S (relocation), hook.S, main.c (lv2 glue),
                       kcore.* (launch and redirect logic), kernel.ld
+installer/            the installer app in the PKG: main.c (checks, dialogs, files),
+                      boot_list.* (boot_plugins_kernel.txt editing), pkg/ (icon, PARAM.SFO)
 cmake/r3patch-prx.ld  the two-segment PRX layout (from vitals)
 tools/                ps3_hw_layout.py (from vitals), ps3_comms.py (console over FTP),
                       kernel_check.py (relocation check for the kernel blob)
-tests/                mock lv2 and host tests
+tests/                mock lv2 and host tests (also kcore and the installer's list editing)
 upstream/             the original Vita plugin, for reference
 ```

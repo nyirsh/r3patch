@@ -8,6 +8,7 @@
 /tests/test_sfo
 /tests/test_manager
 /tests/test_kcore
+/tests/test_boot_list
 /tests/*.dSYM/
 
 # The console's address (copy .env.example)

@@ -1,0 +1,19 @@
+# Build output (./build.sh): the PRX, both SPRX containers, and the
+# boot_plugins.txt copies tools/ps3_comms.py keeps
+/build/
+
+# Host test binaries (make -C tests)
+/tests/test_detect
+/tests/test_map
+/tests/test_sfo
+/tests/test_manager
+/tests/*.dSYM/
+
+# The console's address (copy .env.example)
+/.env
+
+# Logs fetched from the console (tools/ps3_comms.py log)
+/fetched/
+
+__pycache__/
+.DS_Store

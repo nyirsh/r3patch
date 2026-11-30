@@ -6,6 +6,10 @@ vitals' ps3/tools/ps3_comms.py:
                                             /dev_hdd0/plugins/r3patch.sprx and adds it to
                                             /dev_hdd0/boot_plugins.txt (a copy of the list in build/ first)
     tools/ps3_comms.py uninstall            the line out of boot_plugins.txt, the module deleted
+    tools/ps3_comms.py install-kernel       uploads build/r3patch_kernel.bin as /dev_hdd0/plugins/r3patch_kernel.bin,
+                                            adds it to /dev_hdd0/boot_plugins_kernel.txt and takes the VSH
+                                            plugin out of boot_plugins.txt (Cobra 8.5 / Mamba; needs a reboot)
+    tools/ps3_comms.py uninstall-kernel     the line out of boot_plugins_kernel.txt, the blob deleted
     tools/ps3_comms.py load                 loads the uploaded module into a free VSH plugin slot now,
                                             without a reboot (webMAN MOD's PS3MAPI page)
     tools/ps3_comms.py unload               unloads it from its slot (its stop removes its mappings)
@@ -35,6 +39,8 @@ FETCHED = os.path.join(ROOT, "fetched")
 
 BOOT_PLUGINS = "/dev_hdd0/boot_plugins.txt"
 PLUGIN = "/dev_hdd0/plugins/r3patch.sprx"
+BOOT_KERNEL = "/dev_hdd0/boot_plugins_kernel.txt"
+KERNEL = "/dev_hdd0/plugins/r3patch_kernel.bin"
 LOG = "/dev_hdd0/tmp/r3patch.log"
 OFF = "/dev_hdd0/tmp/r3patch_off"
 RESCAN = "/dev_hdd0/tmp/r3patch_rescan"
@@ -223,6 +229,28 @@ def uninstall(ftp):
     print("A copy loaded right now stays until it's unloaded or the console reboots.")
 
 
+def install_kernel(ftp):
+    source = os.path.join(BUILD, "r3patch_kernel.bin")
+    if not os.path.isfile(source):
+        sys.exit(f"{source} is missing: build it first (./build.sh)")
+    with open(source, "rb") as file:
+        ftp.storbinary("STOR " + KERNEL, file)
+    print(f"{os.path.relpath(source, ROOT)} -> {KERNEL} ({os.path.getsize(source)} bytes)")
+    add_line(ftp, BOOT_KERNEL, KERNEL)
+    # Both at once would work (the kernel hook runs first), but would map twice.
+    remove_line(ftp, BOOT_PLUGINS, PLUGIN)
+    print("Reboot to load it (tools/ps3_comms.py reboot). Cobra reads /dev_usb000/boot_plugins_kernel.txt "
+          "instead if that exists. If the console doesn't boot, use recovery mode: Cobra renames "
+          f"{BOOT_KERNEL} to .bak there.")
+
+
+def uninstall_kernel(ftp):
+    remove_line(ftp, BOOT_KERNEL, KERNEL)
+    if delete(ftp, KERNEL):
+        print(f"{KERNEL}: deleted")
+    print("The hooks stay in place until the console reboots.")
+
+
 def rescan(ftp):
     write(ftp, RESCAN, b"")
     print(f"{RESCAN}: created; the plugin picks it up within a few seconds and deletes it")
@@ -245,7 +273,11 @@ def status(ftp):
     print(f"{BOOT_PLUGINS}:")
     for line in lines:
         print(f"  {line}{'   <- r3patch' if line.strip() == PLUGIN else ''}")
-    for path in (PLUGIN, LOG, OFF, RESCAN):
+    lines, _ending = plugin_lines(read(ftp, BOOT_KERNEL))
+    print(f"{BOOT_KERNEL}:")
+    for line in lines:
+        print(f"  {line}{'   <- r3patch (kernel)' if line.strip() == KERNEL else ''}")
+    for path in (PLUGIN, KERNEL, LOG, OFF, RESCAN):
         found = size(ftp, path)
         print(f"{path}: {'missing' if found is None else f'{found} bytes'}")
     try:
@@ -289,7 +321,7 @@ def reboot():
 def main():
     load_env()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("install", "uninstall", "load", "unload", "rescan", "log", "status", "reboot"))
+    parser.add_argument("command", choices=("install", "uninstall", "install-kernel", "uninstall-kernel", "load", "unload", "rescan", "log", "status", "reboot"))
     parser.add_argument("--signed", action="store_true", help="install the real-signed container")
     arguments = parser.parse_args()
     if arguments.command == "reboot":
@@ -304,6 +336,7 @@ def main():
     ftp = connect()
     try:
         {"install": lambda: install(ftp, arguments.signed), "uninstall": lambda: uninstall(ftp),
+         "install-kernel": lambda: install_kernel(ftp), "uninstall-kernel": lambda: uninstall_kernel(ftp),
          "rescan": lambda: rescan(ftp), "log": lambda: fetch_log(ftp), "status": lambda: status(ftp)}[arguments.command]()
     finally:
         ftp.quit()

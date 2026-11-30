@@ -12,13 +12,90 @@ A file there replaces the file at the same path in `/dev_hdd0/game/<TITLEID>/USR
 and disc-game updates) and in `/dev_bdvd/PS3_GAME/USRDIR` (discs, ISOs, JB folders). Every other
 file still loads from the game.
 
-It is a VSH plugin. It needs a kernel payload with `sys_map_path`: Cobra 8.5, Mamba or PS3HEN.
+It comes in two forms:
+
+- **Kernel plugin** (`r3patch_kernel.bin`, Cobra 8.5 or Mamba on 4.91-4.93 CEX): hooks lv2
+  directly, notices each game launch and redirects that game's files only while it runs. See
+  [Kernel plugin](#kernel-plugin).
+- **VSH plugin** (`r3patch.sprx`, Cobra 8.5, Mamba or PS3HEN): maps folders with the payload's
+  `sys_map_path` at boot and polls the disc. HEN has no kernel plugin loader, so this is the
+  form for HEN.
 
 > **Status: untested on hardware.** It builds, and the logic passes host tests against a mock of
 > each payload's map_path code, but nothing has run on a console yet. See
 > [Testing on a console](#testing-on-a-console).
 
-## How it works
+## Kernel plugin
+
+> **Status: works on 4.93 CEX, Cobra 8.5.** Checked with Sound Shapes (NPUA80543, HDD game):
+> launch detected, the modded `patch_data002.psarc` loaded from the rePatch folder. Discs, ISOs,
+> JB folders, Mamba and the game-exit line in the log are not checked yet.
+
+Cobra 8.5 (and Mamba) run up to five kernel plugins listed in `/dev_hdd0/boot_plugins_kernel.txt`,
+once `/dev_hdd0` is mounted and VSH has started: the file is read into lv2 memory and called with
+the kernel's TOC. `r3patch_kernel.bin` then (`kernel/main.c`):
+
+1. Checks the kernel: its TOC and the first instruction of each lv2 function it uses must match
+   4.91-4.93 CEX (`kernel/main.c` has the offsets, from Cobra 8.5's `symbols.h`). Otherwise it
+   does nothing.
+2. Hooks two lv2 functions, in front of Cobra's own hooks on them (Cobra's hook still runs, after
+   ours):
+   - `load_process`: every process start. A game's EBOOT (`/dev_hdd0/game/<ID>/...` or
+     `/dev_bdvd/PS3_GAME/...`, whose ID comes from `PARAM.SFO`) makes that title the running one,
+     if `/dev_hdd0/rePatch/<ID>` exists. VSH starting again means the game has exited.
+   - `open_path`: every path lv2 resolves. While a game with a rePatch folder runs, a path in its
+     `USRDIR` (on the HDD, and on the disc when the disc is that game) is replaced with the same
+     path under `/dev_hdd0/rePatch/<ID>/`, if that file exists.
+3. Returns; the blob stays resident.
+
+Compared to the VSH plugin, this means:
+
+- No map table: no 32-slot limit, nothing in webMAN's way, no scan at boot, no disc polling. New
+  rePatch folders count from the next launch.
+- Only the running game is redirected, so deleting a game from the XMB deletes the game's own files.
+- Only files are redirected, never folders, so directory listings show the game's own contents.
+- The redirect sees a disc path before Cobra applies webMAN's `/dev_bdvd` mapping, so JB folders
+  and ISOs work too.
+
+Its log is the same file, `/dev_hdd0/tmp/r3patch.log`: the kernel check and hooks at boot, then
+each launch and the first 32 redirected files of each run. `/dev_hdd0/tmp/r3patch_off` at boot
+turns it off. If there is no log at all after a reboot, the plugin was not loaded or refused the
+kernel.
+
+**Installing:**
+
+```bash
+python3 tools/ps3_comms.py install-kernel   # upload, list it, take the VSH plugin out of boot_plugins.txt
+python3 tools/ps3_comms.py reboot
+python3 tools/ps3_comms.py log
+python3 tools/ps3_comms.py uninstall-kernel # the line out, the blob deleted (hooks stay until reboot)
+```
+
+By hand: copy `build/r3patch_kernel.bin` to `/dev_hdd0/plugins/`, add that path as a line in
+`/dev_hdd0/boot_plugins_kernel.txt`, and remove `r3patch.sprx` from `boot_plugins.txt`. Cobra
+reads `/dev_usb000/boot_plugins_kernel.txt` instead when it exists.
+
+**If the console does not boot** after installing it: start it in recovery mode (from off, hold the power
+button until the quick double beep). Cobra renames `boot_plugins_kernel.txt` to `.bak` there, and the next normal
+boot runs without kernel plugins.
+
+**How the blob is built** (`kernel/`): `start.S` relocates it, because the loader puts it at
+whatever address its allocator returns. Everything is linked at a marker address, and at load time
+every pointer-sized word in the data range that carries the marker gets the load offset added
+(Mamba's stage2 does the same when it is loaded as a kernel plugin). `tools/kernel_check.py`
+verifies after linking that every absolute pointer lies in that range. `hook.S` has the
+trampolines. The compiler is a stock `powerpc64-linux-gnu-gcc`, which the vitals-ps3-sdk image has next
+to PS3DK, because PS3DK's `ppu-gcc` uses the userland ABI's 32-bit function descriptors, which lv2 does not
+use.
+
+**Limitations:**
+
+- 4.91-4.93 CEX only (other firmwares, DEX, need their offsets in `kernel/main.c`).
+- If PS3MAPI or webMAN removes Cobra's hooks ("disable CFW syscalls"), ours go too: Cobra
+  writes the functions' original first instructions back.
+- Paths through `/app_home` are not redirected.
+
+## How it works (VSH plugin)
 
 At startup the plugin works out what the payload can do (`src/payload_detect.c`):
 
@@ -50,8 +127,9 @@ With Docker and the [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) i
 ./build.sh
 ```
 
-This writes `build/r3patch.fake.sprx` (fake-signed) and `build/r3patch.sprx` (real-signed).
-Set `IMAGE=` to use another image.
+This writes `build/r3patch.fake.sprx` (fake-signed), `build/r3patch.sprx` (real-signed) and
+`build/r3patch_kernel.bin` (the kernel plugin). The image needs the ppc64 compiler stage, added to
+vitals-ps3-sdk after its first release. Set `IMAGE=` to use another SDK image.
 
 The module is linked with `cmake/r3patch-prx.ld` and finished by `tools/ps3_hw_layout.py`, both
 from vitals: code and data in separate segments with Sony's ELF flags. PS3DK's default layout (one
@@ -64,7 +142,7 @@ Host tests (any C compiler, no PS3 toolchain):
 make -C tests
 ```
 
-## Installing
+## Installing (VSH plugin)
 
 1. Copy `r3patch.fake.sprx` to `/dev_hdd0/plugins/r3patch.sprx` (any path works).
 2. Add that path as a line in `/dev_hdd0/boot_plugins.txt` (Cobra and HEN) or
@@ -134,8 +212,11 @@ src/manager.*         HDD scan, disc tracking
 src/sfo.*             PARAM.SFO reader
 src/log.*             log file
 src/main.c            plugin entry and background thread
+kernel/               the kernel plugin: start.S (relocation), hook.S, main.c (lv2 glue),
+                      kcore.* (launch and redirect logic), kernel.ld
 cmake/r3patch-prx.ld  the two-segment PRX layout (from vitals)
-tools/                ps3_hw_layout.py (from vitals), ps3_comms.py (console over FTP)
+tools/                ps3_hw_layout.py (from vitals), ps3_comms.py (console over FTP),
+                      kernel_check.py (relocation check for the kernel blob)
 tests/                mock lv2 and host tests
 upstream/             the original Vita plugin, for reference
 ```

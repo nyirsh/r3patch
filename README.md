@@ -31,6 +31,7 @@ own folder is touched.
   - [Building](#building)
   - [CI and releases](#ci-and-releases)
   - [Layout](#layout)
+- [License](#license)
 
 ## For users
 
@@ -348,4 +349,22 @@ tests/                mock lv2 and host tests (also kcore and the installer's li
 docs/                 self-hosted-runner.md (the CI's runner), icon.png (the project's icon)
 VERSION, CHANGELOG.md the release version and each version's notes
 .gitlab-ci.yml        build, test, release (tools/release.py)
+LICENSE, licenses/    r3patch's license, and PS3DK's for the linker script
 ```
+
+## License
+
+r3patch is under the Zero-Clause BSD license (0BSD, [LICENSE](LICENSE)): you can use, copy, modify
+and distribute it for any purpose, with or without credit.
+
+Not covered by it:
+
+- **`cmake/r3patch-prx.ld`** is derived from PS3DK's `lv2-prx.ld` (by way of vitals), under PS3DK's
+  MIT license ([licenses/PS3DK-LICENSE.txt](licenses/PS3DK-LICENSE.txt)).
+- **PS3DK**, the build environment, is fetched and built by
+  [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) under its own licenses (MIT for its
+  own code, GPL for GCC and binutils); none of it is in this repository.
+- **Sony material:** none is in the repository or the release files. The kernel offsets in
+  `kernel/main.c` are addresses in Sony's lv2, not code from it.
+
+r3patch is not affiliated with or endorsed by Sony Interactive Entertainment.
